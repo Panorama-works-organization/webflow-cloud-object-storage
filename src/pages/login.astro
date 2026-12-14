@@ -1,0 +1,56 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { getMountPath } from "../utils/mountPath";
+import {
+  SESSION_COOKIE,
+  SESSION_MAX_AGE,
+  getPassword,
+  safeEqual,
+  sessionToken,
+} from "../utils/auth";
+
+const mount = getMountPath(Astro.locals);
+const password = getPassword(Astro.locals);
+let error = "";
+
+if (!password) {
+  error = "Falta configurar la variable UPLOAD_PASSWORD en Webflow Cloud.";
+} else if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const typed = String(form.get("password") ?? "");
+  const [a, b] = await Promise.all([sessionToken(typed), sessionToken(password)]);
+  if (safeEqual(a, b)) {
+    Astro.cookies.set(SESSION_COOKIE, b, {
+      path: mount,
+      httpOnly: true,
+      secure: Astro.url.protocol === "https:",
+      sameSite: "lax",
+      maxAge: SESSION_MAX_AGE,
+    });
+    return Astro.redirect(mount);
+  }
+  error = "Contraseña incorrecta.";
+}
+---
+
+<Layout>
+  <main class="min-h-screen flex items-center justify-center p-6">
+    <form method="post" class="card bg-base-100 shadow-xl w-full max-w-sm">
+      <div class="card-body gap-4">
+        <h1 class="card-title text-2xl">Entrar</h1>
+        <p class="text-sm text-base-content/70">Escribe la contraseña para subir archivos.</p>
+        <input
+          type="password"
+          name="password"
+          placeholder="Contraseña"
+          class="input input-bordered w-full"
+          autocomplete="current-password"
+          autofocus
+          required
+        />
+        {error && <p class="text-sm text-error">{error}</p>}
+        <button type="submit" class="btn btn-primary w-full">Entrar</button>
+      </div>
+    </form>
+  </main>
+</Layout>

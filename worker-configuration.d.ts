@@ -4,6 +4,7 @@
 declare namespace Cloudflare {
 	interface Env {
 		ORIGIN: string;
+		UPLOAD_PASSWORD: string;
 		CLOUD_FILES: R2Bucket;
 		ASSETS: Fetcher;
 	}
