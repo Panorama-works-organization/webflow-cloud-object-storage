@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 import { API } from "../../utils/api";
+import { ATTEMPTS_PREFIX } from "../../utils/auth";
 
 export const GET: APIRoute = async ({ locals, request }) => {
   try {
@@ -37,8 +38,11 @@ export const GET: APIRoute = async ({ locals, request }) => {
       cursor = next.cursor;
     }
 
+    // Ocultar los archivos internos del límite de intentos
+    const files = listed.objects.filter((o) => !o.key.startsWith(ATTEMPTS_PREFIX));
+
     // Return the files as a JSON object
-    return new Response(JSON.stringify(listed.objects), {
+    return new Response(JSON.stringify(files), {
       headers: { "Content-Type": "application/json" },
     });
   } catch (error) {

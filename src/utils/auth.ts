@@ -31,3 +31,53 @@ export function safeEqual(a: string, b: string): boolean {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+
+// Límite de intentos: 3 fallos seguidos desde la misma IP bloquean el login
+// durante LOCK_MINUTES. Se guarda en el bucket, bajo una carpeta interna
+// que no aparece en el listado ni se sirve por api/asset.
+export const ATTEMPTS_PREFIX = "_login-attempts/";
+export const MAX_ATTEMPTS = 3;
+export const LOCK_MINUTES = 15;
+
+type Attempts = { count: number; lockedUntil: number };
+
+async function attemptsKey(request: Request): Promise<string> {
+  const ip =
+    request.headers.get("CF-Connecting-IP") ??
+    request.headers.get("X-Forwarded-For")?.split(",")[0].trim() ??
+    "unknown";
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+  const hex = [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return ATTEMPTS_PREFIX + hex;
+}
+
+async function readAttempts(bucket: R2Bucket, key: string): Promise<Attempts> {
+  const obj = await bucket.get(key);
+  if (!obj) return { count: 0, lockedUntil: 0 };
+  try {
+    return (await obj.json()) as Attempts;
+  } catch {
+    return { count: 0, lockedUntil: 0 };
+  }
+}
+
+// Minutos que faltan de bloqueo, o 0 si puede intentar.
+export async function lockedMinutes(bucket: R2Bucket, request: Request): Promise<number> {
+  const a = await readAttempts(bucket, await attemptsKey(request));
+  const left = a.lockedUntil - Date.now();
+  return left > 0 ? Math.ceil(left / 60000) : 0;
+}
+
+// Suma un fallo. Devuelve los intentos que quedan (0 = quedó bloqueado).
+export async function registerFailure(bucket: R2Bucket, request: Request): Promise<number> {
+  const key = await attemptsKey(request);
+  const a = await readAttempts(bucket, key);
+  const count = a.lockedUntil && a.lockedUntil <= Date.now() ? 1 : a.count + 1;
+  const lockedUntil = count >= MAX_ATTEMPTS ? Date.now() + LOCK_MINUTES * 60000 : 0;
+  await bucket.put(key, JSON.stringify({ count, lockedUntil }));
+  return Math.max(MAX_ATTEMPTS - count, 0);
+}
+
+export async function clearAttempts(bucket: R2Bucket, request: Request): Promise<void> {
+  await bucket.delete(await attemptsKey(request));
+}
