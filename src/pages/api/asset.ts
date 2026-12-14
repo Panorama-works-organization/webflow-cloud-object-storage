@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { ATTEMPTS_PREFIX } from "../../utils/auth";
 
 // Sirve archivos del bucket en streaming, con soporte de Range.
 // Así los videos grandes cargan por partes, se pueden adelantar
@@ -49,6 +50,9 @@ const handle = async (request: Request, bucket: R2Bucket, headOnly: boolean) => 
   const key = url.searchParams.get("key");
   if (!key) {
     return new Response("Missing key", { status: 400 });
+  }
+  if (key.startsWith(ATTEMPTS_PREFIX)) {
+    return new Response("Not found", { status: 404 });
   }
 
   const meta = await bucket.head(key);
