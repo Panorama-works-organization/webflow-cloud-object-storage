@@ -14,6 +14,9 @@ import {
 
 const mount = getMountPath(Astro.locals);
 const loginUrl = `${mount}login`;
+// Webflow Cloud redirige "/app/" a "/app", así que la cookie y el destino
+// van sin la barra final; si no, el navegador no manda la cookie a "/app".
+const home = mount === "/" ? "/" : mount.replace(/\/$/, "");
 const password = getPassword(Astro.locals);
 let error = "";
 
@@ -28,17 +31,20 @@ if (!password) {
   }
   const form = await Astro.request.formData();
   const typed = String(form.get("password") ?? "");
-  const [a, b] = await Promise.all([sessionToken(typed), sessionToken(password)]);
-  if (safeEqual(a, b)) {
+  const [a, b] = await Promise.all([
+    typed ? sessionToken(typed) : Promise.resolve(""),
+    sessionToken(password),
+  ]);
+  if (typed && safeEqual(a, b)) {
     await clearAttempts(bucket, Astro.request);
     Astro.cookies.set(SESSION_COOKIE, b, {
-      path: mount,
+      path: home,
       httpOnly: true,
       secure: Astro.url.protocol === "https:",
       sameSite: "lax",
       maxAge: SESSION_MAX_AGE,
     });
-    return Astro.redirect(mount, 303);
+    return Astro.redirect(home, 303);
   }
   const left = await registerFailure(bucket, Astro.request);
   return Astro.redirect(left > 0 ? `${loginUrl}?quedan=${left}` : loginUrl, 303);
